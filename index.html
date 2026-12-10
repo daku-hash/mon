@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Device Monitor — SimSam</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0d1117;
+      color: #c9d1d9;
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+    }
+
+    /* ── Login overlay ── */
+    #login-overlay {
+      position: fixed;
+      inset: 0;
+      background: #0d1117;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+    }
+    #login-overlay.hidden { display: none; }
+    .login-box {
+      background: #161b22;
+      border: 1px solid #30363d;
+      padding: 40px 36px;
+      width: 320px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .login-box h2 {
+      font-size: 15px;
+      color: #58a6ff;
+      letter-spacing: 0.5px;
+    }
+    .login-box input {
+      background: #0d1117;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+      font-family: inherit;
+      font-size: 14px;
+      padding: 10px 12px;
+      outline: none;
+      width: 100%;
+    }
+    .login-box input:focus { border-color: #58a6ff; }
+    .login-box button {
+      background: #238636;
+      border: none;
+      color: #fff;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 13px;
+      padding: 10px;
+      width: 100%;
+      letter-spacing: 0.5px;
+    }
+    .login-box button:hover { background: #2ea043; }
+    .login-error {
+      color: #f85149;
+      font-size: 12px;
+      display: none;
+    }
+    .login-error.visible { display: block; }
+
+    /* ── Header ── */
+    header {
+      background: #161b22;
+      border-bottom: 1px solid #30363d;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    header h1 { font-size: 16px; color: #58a6ff; letter-spacing: 0.5px; }
+    header .meta { font-size: 11px; color: #8b949e; }
+
+    /* ── Layout ── */
+    .layout {
+      display: flex;
+      height: calc(100vh - 51px);
+    }
+
+    /* ── Device list sidebar ── */
+    .sidebar {
+      width: 220px;
+      min-width: 180px;
+      border-right: 1px solid #30363d;
+      overflow-y: auto;
+      background: #0d1117;
+    }
+    .sidebar h2 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #8b949e;
+      padding: 12px 14px 8px;
+      border-bottom: 1px solid #21262d;
+    }
+    .device-item {
+      padding: 10px 14px;
+      cursor: pointer;
+      border-bottom: 1px solid #21262d;
+      transition: background 0.1s;
+    }
+    .device-item:hover { background: #161b22; }
+    .device-item.active { background: #1f2d3d; border-left: 2px solid #58a6ff; }
+    .device-item .name {
+      font-size: 12px;
+      color: #c9d1d9;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .device-item .status {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 3px;
+      font-size: 11px;
+      color: #8b949e;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .dot.online  { background: #3fb950; box-shadow: 0 0 5px #3fb950; }
+    .dot.offline { background: #6e7681; }
+    .dot.killed  { background: #d29922; box-shadow: 0 0 5px #d29922; }
+
+    /* ── Log panel ── */
+    .log-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .log-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      background: #161b22;
+      border-bottom: 1px solid #30363d;
+      flex-wrap: wrap;
+    }
+    .log-toolbar .device-title {
+      font-size: 13px;
+      color: #c9d1d9;
+      font-weight: bold;
+      flex: 1;
+    }
+    .log-toolbar select, .log-toolbar input {
+      background: #0d1117;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+      font-family: inherit;
+      font-size: 12px;
+      padding: 4px 8px;
+      border-radius: 4px;
+      outline: none;
+    }
+    .log-toolbar input { width: 180px; }
+    .btn-clear {
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .btn-clear:hover { background: #30363d; }
+
+    .log-output {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 0;
+    }
+    .log-entry {
+      display: flex;
+      gap: 10px;
+      padding: 2px 14px;
+      line-height: 1.6;
+      border-left: 2px solid transparent;
+    }
+    .log-entry:hover { background: #161b22; }
+    .log-entry.ERROR  { border-left-color: #f85149; }
+    .log-entry.WARN   { border-left-color: #d29922; }
+    .log-entry.INFO   { border-left-color: #3fb950; }
+    .log-entry.DEBUG  { border-left-color: #58a6ff; }
+    .log-entry.VERBOSE{ border-left-color: #6e7681; }
+
+    .ts    { color: #6e7681; white-space: nowrap; flex-shrink: 0; }
+    .level { width: 56px; flex-shrink: 0; font-weight: bold; }
+    .level.ERROR   { color: #f85149; }
+    .level.WARN    { color: #d29922; }
+    .level.INFO    { color: #3fb950; }
+    .level.DEBUG   { color: #58a6ff; }
+    .level.VERBOSE { color: #6e7681; }
+    .tag   { color: #8b949e; white-space: nowrap; flex-shrink: 0; }
+    .msg   { color: #c9d1d9; word-break: break-word; }
+
+    .empty {
+      text-align: center;
+      color: #6e7681;
+      padding: 60px 20px;
+      font-size: 13px;
+    }
+
+    /* scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #0d1117; }
+    ::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📡 Device Monitor</h1>
+  <span class="meta" id="last-refresh">Connecting to Firebase…</span>
+</header>
+
+<div class="layout">
+  <!-- Device list -->
+  <div class="sidebar">
+    <h2>Devices</h2>
+    <div id="device-list"><div class="empty">Loading…</div></div>
+  </div>
+
+  <!-- Log output -->
+  <div class="log-panel">
+    <div class="log-toolbar">
+      <span class="device-title" id="panel-title">Select a device →</span>
+      <input type="text" id="filter-input" placeholder="Filter logs…" oninput="applyFilter()" />
+      <select id="level-filter" onchange="applyFilter()">
+        <option value="">All levels</option>
+        <option value="ERROR">ERROR</option>
+        <option value="WARN">WARN</option>
+        <option value="INFO">INFO</option>
+        <option value="DEBUG">DEBUG</option>
+        <option value="VERBOSE">VERBOSE</option>
+      </select>
+      <button class="btn-clear" onclick="clearDisplay()">Clear display</button>
+    </div>
+    <div class="log-output" id="log-output">
+      <div class="empty">Select a device from the sidebar to view its logs.</div>
+    </div>
+  </div>
+</div>
+
+<!-- Firebase SDK -->
+<script type="module">
+  import { initializeApp }                        from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getFirestore, collection, doc,
+           onSnapshot, query, orderBy, limit }    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+  // ── Firebase config ───────────────────────────────────────────────────────
+  const firebaseConfig = {
+    apiKey:            "AIzaSyDMR4BOIhFJI6r6G3dqXi5HODll8STx7YQ",
+    authDomain:        "simsam-3f102.firebaseapp.com",
+    projectId:         "simsam-3f102",
+    storageBucket:     "simsam-3f102.firebasestorage.app",
+    messagingSenderId: "494769994706",
+    appId:             "1:494769994706:web:7b028c0fa90542e1cde60b",
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db  = getFirestore(app);
+
+  // ── State ─────────────────────────────────────────────────────────────────
+  let activeDeviceId   = null;
+  let activeUnsub      = null;    // unsubscribe from previous log listener
+  let allLogs          = [];      // raw log entries for current device
+  let autoScroll       = true;
+
+  // ── Device list listener ──────────────────────────────────────────────────
+  onSnapshot(collection(db, "deviceLogs"),
+    snapshot => {
+      document.getElementById("last-refresh").textContent =
+        "Connected · " + new Date().toLocaleTimeString();
+
+      const list = document.getElementById("device-list");
+    list.innerHTML = "";
+
+    if (snapshot.empty) {
+      list.innerHTML = '<div class="empty">No devices yet</div>';
+      return;
+    }
+
+    // Sort: online first, then by lastSeen desc
+    const devices = snapshot.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => {
+        if (a.serviceRunning !== b.serviceRunning)
+          return a.serviceRunning ? -1 : 1;
+        const ta = a.lastSeen?.seconds || 0;
+        const tb = b.lastSeen?.seconds || 0;
+        return tb - ta;
+      });
+
+    devices.forEach(device => {
+      const item = document.createElement("div");
+      item.className = "device-item" + (device.id === activeDeviceId ? " active" : "");
+      item.dataset.id = device.id;
+
+      const lastSeenMs   = device.lastSeen ? device.lastSeen.seconds * 1000 : 0;
+      const ageMs        = Date.now() - lastSeenMs;
+      const lastSeenStr  = lastSeenMs ? new Date(lastSeenMs).toLocaleTimeString() : "unknown";
+
+      // Killed = serviceRunning flag is true BUT heartbeat is older than 2 minutes
+      // (heartbeat fires every 60s, so 2 min gap = at least one missed heartbeat)
+      const wasKilled    = device.serviceRunning && ageMs > 2 * 60 * 1000;
+      const dotClass     = wasKilled ? "killed" : device.serviceRunning ? "online" : "offline";
+      const statusLabel  = wasKilled ? "Killed (no heartbeat)" : device.serviceRunning ? "Running" : "Stopped";
+
+      item.innerHTML = `
+        <div class="name" title="${device.deviceName || device.id}">${device.deviceName || device.id}</div>
+        <div class="status">
+          <span class="dot ${dotClass}"></span>
+          ${statusLabel} · ${lastSeenStr}
+        </div>
+      `;
+      item.onclick = () => selectDevice(device.id, device.deviceName || device.id);
+      list.appendChild(item);
+    });
+
+    document.getElementById("last-refresh").textContent =
+      "Updated " + new Date().toLocaleTimeString();
+  });
+
+  // ── Select device → subscribe to its logs ─────────────────────────────────
+  window.selectDevice = function(deviceId, deviceName) {
+    activeDeviceId = deviceId;
+    allLogs        = [];
+
+    // Highlight selected
+    document.querySelectorAll(".device-item").forEach(el => {
+      el.classList.toggle("active", el.dataset.id === deviceId);
+    });
+
+    document.getElementById("panel-title").textContent = deviceName;
+    document.getElementById("log-output").innerHTML =
+      '<div class="empty">Loading logs…</div>';
+
+    // Cancel previous listener
+    if (activeUnsub) activeUnsub();
+
+    const logsRef = query(
+      collection(db, "deviceLogs", deviceId, "logs"),
+      orderBy("createdAt", "desc"),
+      limit(500),
+    );
+
+    activeUnsub = onSnapshot(logsRef, snapshot => {
+      // Rebuild full list sorted oldest→newest for display
+      allLogs = snapshot.docs
+        .map(d => d.data())
+        .sort((a, b) => {
+          const ta = a.createdAt?.seconds || 0;
+          const tb = b.createdAt?.seconds || 0;
+          return ta - tb;
+        });
+
+      renderLogs();
+    });
+  };
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+  window.applyFilter = renderLogs;
+
+  function renderLogs() {
+    const filterText  = document.getElementById("filter-input").value.toLowerCase();
+    const filterLevel = document.getElementById("level-filter").value;
+    const output      = document.getElementById("log-output");
+
+    const filtered = allLogs.filter(log => {
+      if (filterLevel && log.level !== filterLevel) return false;
+      if (filterText) {
+        const haystack = `${log.ts} ${log.level} ${log.tag} ${log.message}`.toLowerCase();
+        if (!haystack.includes(filterText)) return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      output.innerHTML = '<div class="empty">No logs match the current filter.</div>';
+      return;
+    }
+
+    output.innerHTML = filtered.map(log => `
+      <div class="log-entry ${log.level || ''}">
+        <span class="ts">${log.ts || ''}</span>
+        <span class="level ${log.level || ''}">${log.level || ''}</span>
+        <span class="tag">${log.tag || ''}</span>
+        <span class="msg">${escHtml(log.message || '')}</span>
+      </div>
+    `).join("");
+
+    if (autoScroll) output.scrollTop = output.scrollHeight;
+  }
+
+  window.clearDisplay = function() {
+    document.getElementById("log-output").innerHTML =
+      '<div class="empty">Display cleared. New logs will appear here.</div>';
+    allLogs = [];
+  };
+
+  function escHtml(str) {
+    return str
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  // Pause auto-scroll when user scrolls up
+  document.getElementById("log-output").addEventListener("scroll", e => {
+    const el = e.target;
+    autoScroll = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  });
+</script>
+
+<!-- ── Login overlay ── -->
+<div id="login-overlay">
+  <div class="login-box">
+    <h2>📡 Device Monitor</h2>
+    <input
+      type="password"
+      id="pwd-input"
+      placeholder="Enter password"
+      autofocus
+    />
+    <span class="login-error" id="login-error">Wrong password. Try again.</span>
+    <button id="login-btn">UNLOCK</button>
+  </div>
+</div>
+
+<!-- ── Login script — runs before Firebase module ── -->
+<script>
+  // SHA-256 hash of the password — safe to store publicly
+  const HASH = '7dcfafb761701bdf511eaa113b324295c9db887b98a3592f7c775e362afa12fc';
+  const SESSION_KEY = 'monitor_auth';
+
+  async function sha256(str) {
+    const buf = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(str),
+    );
+    return Array.from(new Uint8Array(buf))
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  async function tryUnlock(password) {
+    const hash = await sha256(password);
+    if (hash === HASH) {
+      sessionStorage.setItem(SESSION_KEY, hash);
+      document.getElementById('login-overlay').classList.add('hidden');
+    } else {
+      document.getElementById('login-error').classList.add('visible');
+      document.getElementById('pwd-input').value = '';
+      document.getElementById('pwd-input').focus();
+    }
+  }
+
+  // Check session storage first — stay unlocked within the same tab session
+  (async () => {
+    const cached = sessionStorage.getItem(SESSION_KEY);
+    if (cached === HASH) {
+      document.getElementById('login-overlay').classList.add('hidden');
+      return;
+    }
+    // Show overlay and wire up events
+    document.getElementById('login-btn').addEventListener('click', () => {
+      tryUnlock(document.getElementById('pwd-input').value);
+    });
+    document.getElementById('pwd-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') tryUnlock(document.getElementById('pwd-input').value);
+    });
+  })();
+</script>
+
+</body>
+</html>
